@@ -7,6 +7,8 @@ from llama_index.core import SimpleDirectoryReader
 from llama_index.core.node_parser import SentenceSplitter
 from llama_index.core.schema import TextNode
 
+from src.config import settings
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -17,13 +19,16 @@ class DocumentProcessor:
     เพื่อประหยัด Cost ในการยิง LLM Extraction และหลีกเลี่ยงความซ้ำซ้อนในฐานข้อมูล
     """
     
-    def __init__(self, data_dir: str = "data/", cache_file: str = "data/processed_cache.json"):
-        self.data_dir = data_dir
-        self.cache_file = cache_file
+    def __init__(self, data_dir: str = None, cache_file: str = None):
+        self.data_dir = data_dir or settings.data_dir
+        self.cache_file = cache_file or settings.processed_cache_file
         # ใช้ SentenceSplitter ของ LlamaIndex เพื่อหั่นข้อความโดยรักษาความหมายและไม่ตัดกลางประโยค
-        # chunk_size: จำนวน Token สูงสุดต่อ 1 Chunk (เซ็ตไว้ 1024 เพื่อให้ครอบคลุมบริบทได้เพียงพอ)
+        # chunk_size: จำนวน Token สูงสุดต่อ 1 Chunk (เซ็ตไว้เพื่อให้ครอบคลุมบริบทได้เพียงพอ)
         # chunk_overlap: จำนวน Token ที่ซ้อนทับกันระหว่าง Chunk เพื่อป้องกันไม่ให้ข้อมูลหรือบริบทขาดตอน
-        self.node_parser = SentenceSplitter(chunk_size=1024, chunk_overlap=128)
+        self.node_parser = SentenceSplitter(
+            chunk_size=settings.chunk_size, 
+            chunk_overlap=settings.chunk_overlap
+        )
         self.processed_hashes = self._load_cache()
 
     def _load_cache(self) -> set:
@@ -90,26 +95,30 @@ class DocumentProcessor:
 
         # ประมวลผลทีละไฟล์
         for filename, docs in file_to_docs.items():
-            filepath = docs[0].metadata.get("file_path")
-            file_hash = self._get_file_hash(filepath)
+            self._process_single_document_group(filename, docs, all_nodes, new_hashes)
             
-            # [Caching Mechanism] ตรวจสอบว่าไฟล์นี้เคยถูกหั่นและนำไปใช้งานแล้วหรือยัง
-            if file_hash in self.processed_hashes:
-                logger.info(f"Skipping {filename}: already processed (Hash: {file_hash})")
-                continue
-                
-            logger.info(f"Processing new file: {filename}")
+    def _process_single_document_group(self, filename: str, docs: List[Any], all_nodes: List[TextNode], new_hashes: set):
+        """แยกการประมวลผลแต่ละไฟล์ออกมาเพื่อ SRP"""
+        filepath = docs[0].metadata.get("file_path")
+        file_hash = self._get_file_hash(filepath)
+        
+        # [Caching Mechanism] ตรวจสอบว่าไฟล์นี้เคยถูกหั่นและนำไปใช้งานแล้วหรือยัง
+        if file_hash in self.processed_hashes:
+            logger.info(f"Skipping {filename}: already processed (Hash: {file_hash})")
+            return
             
-            # หั่นเอกสารออกเป็น Chunk ย่อยๆ (Nodes)
-            nodes = self.node_parser.get_nodes_from_documents(docs)
+        logger.info(f"Processing new file: {filename}")
+        
+        # หั่นเอกสารออกเป็น Chunk ย่อยๆ (Nodes)
+        nodes = self.node_parser.get_nodes_from_documents(docs)
+        
+        # [Shared Chunk ID Assignment] รับประกันว่าแต่ละ Node มี ID ที่เป็นเอกลักษณ์ 
+        for i, node in enumerate(nodes):
+            # ใช้ Hash ของไฟล์ประกอบกับลำดับ (Index) เพื่อให้ได้ Chunk ID ที่เป็น Deterministic (รันกี่รอบก็ได้ค่าเดิม)
+            node.id_ = f"{file_hash}_chunk_{i}"
+            all_nodes.append(node)
             
-            # [Shared Chunk ID Assignment] รับประกันว่าแต่ละ Node มี ID ที่เป็นเอกลักษณ์ 
-            for i, node in enumerate(nodes):
-                # ใช้ Hash ของไฟล์ประกอบกับลำดับ (Index) เพื่อให้ได้ Chunk ID ที่เป็น Deterministic (รันกี่รอบก็ได้ค่าเดิม)
-                node.id_ = f"{file_hash}_chunk_{i}"
-                all_nodes.append(node)
-                
-            new_hashes.add(file_hash)
+        new_hashes.add(file_hash)
             
         # ถ้ามีไฟล์ใหม่ประมวลผลเสร็จ ให้บันทึกสถานะลง Cache ทันที
         if new_hashes:

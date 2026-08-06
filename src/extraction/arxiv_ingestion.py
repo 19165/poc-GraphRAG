@@ -3,11 +3,13 @@ import os
 import logging
 from typing import List
 
+from src.config import settings
+
 # ตั้งค่า Logging เพื่อใช้ตรวจสอบการทำงาน (Monitoring) ของ Script เวลารันจริง
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = "data/") -> List[str]:
+def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = None) -> List[str]:
     """
     ฟังก์ชันสำหรับค้นหาและดาวน์โหลดเปเปอร์วิจัยจาก arXiv (Data Ingestion)
     และทำการบันทึกไฟล์ (Local Caching) เพื่อประหยัดเวลา/ลดการโหลดซ้ำในการรันครั้งถัดไป
@@ -15,8 +17,9 @@ def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = "data
     Args:
         query: เงื่อนไขการค้นหา (เช่น 'all:"LLM Agent"')
         max_results: จำนวนเปเปอร์สูงสุดที่ต้องการดึงมา
-        output_dir: โฟลเดอร์ปลายทางสำหรับเก็บไฟล์ (ค่าเริ่มต้นคือ data/)
+        output_dir: โฟลเดอร์ปลายทางสำหรับเก็บไฟล์
     """
+    output_dir = output_dir or settings.data_dir
     # ตรวจสอบและสร้างโฟลเดอร์สำหรับเก็บไฟล์ หากยังไม่มี
     os.makedirs(output_dir, exist_ok=True)
     
@@ -40,18 +43,19 @@ def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = "data
         pdf_path = os.path.join(output_dir, filename)
         
         # [Caching Logic] เช็คก่อนว่ามีไฟล์นี้อยู่ในเครื่องแล้วหรือยัง ถ้ามีแล้วให้ข้ามการโหลด
-        if not os.path.exists(pdf_path):
-            logger.info(f"Downloading: {result.title} -> {pdf_path}")
-            try:
-                # ใช้ urllib ดึงข้อมูลจาก URL ของ PDF มาบันทึกลงไฟล์โดยตรง
-                # (เนื่องจาก Library arxiv เวอร์ชั่นใหม่มีการปรับเปลี่ยน API ไม่ให้ดาวน์โหลด PDF ตรงๆ จาก object)
-                import urllib.request
-                urllib.request.urlretrieve(result.pdf_url, pdf_path)
-            except Exception as e:
-                logger.error(f"Failed to download {result.title}: {e}")
-        else:
-            # หากมีไฟล์อยู่แล้วใน Cache แจ้งเตือนและข้ามไป
+        if os.path.exists(pdf_path):
             logger.info(f"Cache hit: {pdf_path} already exists. Skipping download.")
+            downloaded_files.append(pdf_path)
+            continue
+            
+        logger.info(f"Downloading: {result.title} -> {pdf_path}")
+        try:
+            # ใช้ urllib ดึงข้อมูลจาก URL ของ PDF มาบันทึกลงไฟล์โดยตรง
+            # (เนื่องจาก Library arxiv เวอร์ชั่นใหม่มีการปรับเปลี่ยน API ไม่ให้ดาวน์โหลด PDF ตรงๆ จาก object)
+            import urllib.request
+            urllib.request.urlretrieve(result.pdf_url, pdf_path)
+        except Exception as e:
+            logger.error(f"Failed to download {result.title}: {e}")
             
         downloaded_files.append(pdf_path)
         

@@ -3,6 +3,8 @@ from typing import List, Dict, Any, Optional
 from neo4j import GraphDatabase
 import re
 
+from src.config import settings
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -13,7 +15,10 @@ class Neo4jClient:
     และการเขียนข้อมูลด้วย idempotent MERGE (Task 1.6 & 1.7)
     """
     
-    def __init__(self, uri: str = "bolt://localhost:7687", user: str = "neo4j", password: str = "password123"):
+    def __init__(self, uri: str = None, user: str = None, password: str = None):
+        uri = uri or settings.neo4j_uri
+        user = user or settings.neo4j_user
+        password = password or settings.neo4j_password
         self.driver = GraphDatabase.driver(uri, auth=(user, password))
         
     def close(self):
@@ -37,6 +42,11 @@ class Neo4jClient:
           ถ้าเกิน Threshold (เช่น 0.90) ให้มองว่าเป็น Entity เดียวกัน
         """
         return self._normalize_name(name)
+
+    def _sanitize_relationship_type(self, rel_type: str) -> str:
+        """Helper for checking and converting relationship types to cypher syntax"""
+        rel_type_safe = re.sub(r'[^A-Z_]', '', rel_type)
+        return rel_type_safe if rel_type_safe else "RELATED_TO"
 
     def ingest_entities_and_relationships(self, chunk_id: str, extraction_result: dict):
         """
@@ -68,9 +78,7 @@ class Neo4jClient:
                 rel_type = rel.get("relationship_type", "RELATED_TO").upper()
                 
                 # เช็คและแปลงชื่อประเภทความสัมพันธ์ให้ถูก syntax ของ cypher
-                rel_type_safe = re.sub(r'[^A-Z_]', '', rel_type)
-                if not rel_type_safe:
-                    rel_type_safe = "RELATED_TO"
+                rel_type_safe = self._sanitize_relationship_type(rel_type)
                 
                 # สร้างความสัมพันธ์และแนบ chunk_id เพื่อใช้อ้างอิง (Citation) ใน Phase 4
                 query = f"""

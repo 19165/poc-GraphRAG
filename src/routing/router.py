@@ -3,6 +3,8 @@ import logging
 from enum import Enum
 import ollama
 
+from src.config import settings
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -27,8 +29,8 @@ def track_latency(func):
         result = func(*args, **kwargs)
         latency_ms = (time.time() - start_time) * 1000
         
-        if latency_ms > 300:
-            logger.warning(f"[\u26a0\ufe0f Slow Routing] {func.__name__} took {latency_ms:.2f} ms (> 300ms)")
+        if latency_ms > settings.latency_warning_threshold_ms:
+            logger.warning(f"[\u26a0\ufe0f Slow Routing] {func.__name__} took {latency_ms:.2f} ms (> {settings.latency_warning_threshold_ms}ms)")
         else:
             logger.info(f"[\u23f1\ufe0f Fast Routing] {func.__name__} took {latency_ms:.2f} ms")
             
@@ -60,8 +62,8 @@ class QueryRouter:
     ใช้ โมเดลขนาดเล็ก (เช่น gemma4:cloud) พร้อม Few-shot prompt
     เพื่อให้ตัดสินใจเลือกเส้นทางค้นหาข้อมูลได้แม่นยำและกิน Resource น้อย
     """
-    def __init__(self, model_name: str = "gemma4:cloud"):
-        self.model_name = model_name
+    def __init__(self, model_name: str = None):
+        self.model_name = model_name or settings.default_llm_model
         self.client = ollama.Client()
 
     @track_latency

@@ -8,3 +8,6 @@ uv.lock
 __pycache__/
 *.pyc
 models
+
+.vscode
+-use-symlinks

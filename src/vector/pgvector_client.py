@@ -6,6 +6,8 @@ from pgvector.psycopg2 import register_vector
 from sentence_transformers import SentenceTransformer
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from src.config import settings
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -15,20 +17,20 @@ class VectorClient:
     [Task 2.1] มีการโหลดโมเดล BAAI/BGE-M3 พร้อมระบบ Caching & Retry
     [Task 2.2] บันทึกข้อมูล Embedding คู่กับ Shared Chunk ID เพื่อใช้ข้ามระบบกับ Graph
     """
-    def __init__(self, model_name: str = "BAAI/bge-m3", cache_dir: str = "models/", db_params: dict = None):
-        self.model_name = model_name
-        self.cache_dir = cache_dir
+    def __init__(self, model_name: str = None, cache_dir: str = None, db_params: dict = None):
+        self.model_name = model_name or settings.embedding_model
+        self.cache_dir = cache_dir or settings.model_cache_dir
         
         # กำหนด Environment Variable เพื่อบอก HuggingFace ว่าให้ Cache โมเดลไว้ตรงไหน
         os.environ["HF_HOME"] = os.path.abspath(self.cache_dir)
         os.makedirs(self.cache_dir, exist_ok=True)
         
         self.db_params = db_params or {
-            "dbname": "vector_db",
-            "user": "postgres",
-            "password": "password123",
-            "host": "localhost",
-            "port": "5432"
+            "dbname": settings.pg_dbname,
+            "user": settings.pg_user,
+            "password": settings.pg_password,
+            "host": settings.pg_host,
+            "port": settings.pg_port
         }
         
         # เชื่อมต่อ DB และโหลดโมเดล
@@ -44,12 +46,12 @@ class VectorClient:
             with conn.cursor() as cur:
                 cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
                 # สร้างตาราง document_chunks สำหรับเก็บ embeddings 
-                # หมายเหตุ: BAAI/bge-m3 ให้ Vector ความยาว 1024 มิติ
-                cur.execute("""
+                # หมายเหตุ: Vector Dimension ตาม config (ค่าเริ่มต้น 1024)
+                cur.execute(f"""
                     CREATE TABLE IF NOT EXISTS document_chunks (
                         chunk_id VARCHAR(255) PRIMARY KEY,
                         text TEXT,
-                        embedding vector(1024)
+                        embedding vector({settings.vector_dimension})
                     )
                 """)
             # Register pgvector type กับ psycopg2
@@ -139,13 +141,13 @@ class VectorClient:
         logger.info("Building HNSW index on vector database...")
         with self.conn.cursor() as cur:
             # สร้าง Index แบบ HNSW โดยใช้ Cosine Distance (vector_cosine_ops)
-            cur.execute("""
+            cur.execute(f"""
                 CREATE INDEX IF NOT EXISTS document_chunks_embedding_idx 
                 ON document_chunks USING hnsw (embedding vector_cosine_ops) 
-                WITH (m = 16, ef_construction = 64)
+                WITH (m = {settings.hnsw_m}, ef_construction = {settings.hnsw_ef_construction})
             """)
             # ปรับจูนพารามิเตอร์ hnsw.ef_search 
-            cur.execute("SET hnsw.ef_search = 100")
+            cur.execute(f"SET hnsw.ef_search = {settings.hnsw_ef_search}")
             
         logger.info("HNSW index created and ef_search tuned successfully.")
 
