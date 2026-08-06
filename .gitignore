@@ -2,5 +2,6 @@ tasks
 images
 docs
 data
-
 .env
+.venv
+uv.lock
