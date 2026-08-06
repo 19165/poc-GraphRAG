@@ -1,0 +1,128 @@
+import os
+import logging
+from typing import List, Dict
+import psycopg2
+from pgvector.psycopg2 import register_vector
+from sentence_transformers import SentenceTransformer
+from tenacity import retry, stop_after_attempt, wait_exponential
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class VectorClient:
+    """
+    คลาสสำหรับจัดการระบบ Vector Database (pgvector)
+    [Task 2.1] มีการโหลดโมเดล BAAI/BGE-M3 พร้อมระบบ Caching & Retry
+    [Task 2.2] บันทึกข้อมูล Embedding คู่กับ Shared Chunk ID เพื่อใช้ข้ามระบบกับ Graph
+    """
+    def __init__(self, model_name: str = "BAAI/bge-m3", cache_dir: str = "models/", db_params: dict = None):
+        self.model_name = model_name
+        self.cache_dir = cache_dir
+        
+        # กำหนด Environment Variable เพื่อบอก HuggingFace ว่าให้ Cache โมเดลไว้ตรงไหน
+        os.environ["HF_HOME"] = os.path.abspath(self.cache_dir)
+        os.makedirs(self.cache_dir, exist_ok=True)
+        
+        self.db_params = db_params or {
+            "dbname": "vector_db",
+            "user": "postgres",
+            "password": "password123",
+            "host": "localhost",
+            "port": "5432"
+        }
+        
+        # เชื่อมต่อ DB และโหลดโมเดล
+        self.conn = self._connect_db()
+        self.model = self._load_model_with_retry()
+
+    def _connect_db(self):
+        try:
+            conn = psycopg2.connect(**self.db_params)
+            conn.autocommit = True
+            
+            # เปิดใช้งาน Extension pgvector
+            with conn.cursor() as cur:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                # สร้างตาราง document_chunks สำหรับเก็บ embeddings 
+                # หมายเหตุ: BAAI/bge-m3 ให้ Vector ความยาว 1024 มิติ
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS document_chunks (
+                        chunk_id VARCHAR(255) PRIMARY KEY,
+                        text TEXT,
+                        embedding vector(1024)
+                    )
+                """)
+            # Register pgvector type กับ psycopg2
+            register_vector(conn)
+            logger.info("Connected to PostgreSQL and initialized pgvector.")
+            return conn
+        except Exception as e:
+            logger.error(f"Failed to connect to PostgreSQL. Make sure docker-compose is running. Error: {e}")
+            raise
+
+    # [Task 2.1] ระบบ Retry Mechanism ถ้าล้มเหลวให้รอเวลาแล้วลองใหม่ สูงสุด 5 ครั้ง
+    @retry(stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=4, max=30))
+    def _load_model_with_retry(self) -> SentenceTransformer:
+        """
+        โหลดโมเดลเข้าหน่วยความจำ (หรือดาวน์โหลดหากยังไม่มีใน Local Cache)
+        """
+        logger.info(f"Loading embedding model: {self.model_name}...")
+        try:
+            # ใช้ SentenceTransformer โหลดโมเดล (จะเช็ค cache_folder อัตโนมัติ)
+            model = SentenceTransformer(self.model_name, cache_folder=self.cache_dir)
+            logger.info("Embedding model loaded successfully.")
+            return model
+        except Exception as e:
+            logger.error(f"Error loading model {self.model_name}. Retrying... Error: {e}")
+            raise
+
+    def get_embeddings(self, texts: List[str]) -> List[List[float]]:
+        """แปลงข้อความเป็น Vector (Embedding)"""
+        # normalize_embeddings=True ช่วยให้สามารถใช้ Dot Product แทน Cosine Similarity ได้หากต้องการเพื่อความเร็ว
+        embeddings = self.model.encode(texts, normalize_embeddings=True)
+        return embeddings.tolist()
+
+    def ingest_chunks(self, chunks: List[Dict[str, str]]):
+        """
+        [Task 2.2] นำ Chunks ที่หั่นมา เขียนลง Vector DB
+        โครงสร้าง Input: [{'chunk_id': 'xxx', 'text': 'yyy'}, ...]
+        """
+        if not chunks:
+            return
+
+        texts = [c['text'] for c in chunks]
+        chunk_ids = [c['chunk_id'] for c in chunks]
+        
+        logger.info(f"Generating embeddings for {len(chunks)} chunks...")
+        embeddings = self.get_embeddings(texts)
+
+        logger.info("Upserting into pgvector...")
+        with self.conn.cursor() as cur:
+            for c_id, txt, emb in zip(chunk_ids, texts, embeddings):
+                # ใช้ ON CONFLICT DO UPDATE เพื่อทำ Idempotent Ingestion เหมือนที่ทำใน Graph DB
+                cur.execute("""
+                    INSERT INTO document_chunks (chunk_id, text, embedding)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (chunk_id) DO UPDATE 
+                    SET text = EXCLUDED.text,
+                        embedding = EXCLUDED.embedding
+                """, (c_id, txt, emb))
+                
+        logger.info(f"Successfully ingested {len(chunks)} chunks into Vector DB.")
+
+    def close(self):
+        if self.conn:
+            self.conn.close()
+
+if __name__ == "__main__":
+    # Test (ต้องรัน docker-compose up -d และให้ Postgres พร้อมใช้งานก่อน)
+    try:
+        client = VectorClient()
+        test_chunks = [
+            {"chunk_id": "test_001", "text": "HuggingFace is awesome for NLP and embeddings."},
+            {"chunk_id": "test_002", "text": "PostgreSQL with pgvector provides scalable similarity search for RAG systems."}
+        ]
+        client.ingest_chunks(test_chunks)
+        client.close()
+    except Exception as e:
+        logger.error(f"Test failed: {e}")

@@ -9,8 +9,12 @@ dependencies = [
     "llama-index>=0.14.23",
     "neo4j>=6.2.0",
     "ollama>=0.6.2",
+    "pgvector>=0.5.0",
+    "psycopg2-binary>=2.9.12",
     "pydantic>=2.13.4",
     "pypdf>=6.14.2",
+    "sentence-transformers>=5.6.1",
+    "tenacity>=9.1.4",
 ]
 
 [tool.uv.workspace]

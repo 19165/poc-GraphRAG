@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
 
   pgvector:
-    image: ankane/pgvector:v0.6.0 # PostgreSQL + pgvector extension
+    image: pgvector/pgvector:pg16
     container_name: kg_rag_pgvector
     ports:
       - "5432:5432"
