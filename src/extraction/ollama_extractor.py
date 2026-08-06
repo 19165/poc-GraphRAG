@@ -59,7 +59,7 @@ class OllamaExtractor:
     คลาสสำหรับเรียกใช้งาน Ollama API เพื่อสกัด Entity และ Relationship
     พร้อมกลไก Self-Correction หาก LLM ตอบผิด Schema
     """
-    def __init__(self, model_name: str = "llama3"):
+    def __init__(self, model_name: str = "gemma4:cloud"):
         self.model_name = model_name
         try:
             import ollama
@@ -136,7 +136,7 @@ Text to process:
 
 if __name__ == "__main__":
     # Test Extraction
-    extractor = OllamaExtractor(model_name="llama3")
+    extractor = OllamaExtractor(model_name="gemma4:cloud")
     sample_text = "AutoGPT uses GPT-4 for planning tasks, achieving a success rate of 85%."
     result = extractor.extract_with_retry(sample_text)
     if result:
