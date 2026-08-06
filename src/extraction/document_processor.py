@@ -1,0 +1,130 @@
+import os
+import hashlib
+import json
+import logging
+from typing import List, Dict, Any
+from llama_index.core import SimpleDirectoryReader
+from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.schema import TextNode
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+class DocumentProcessor:
+    """
+    รับผิดชอบในการอ่านไฟล์ PDF จากโฟลเดอร์ data/ และนำมาหั่นเป็น Chunk เล็กๆ (Document Chunking)
+    พร้อมทั้งสร้างระบบ Caching เพื่อป้องกันการประมวลผลเอกสารเดิมซ้ำซ้อน (Budgeting/Caching mechanism)
+    เพื่อประหยัด Cost ในการยิง LLM Extraction และหลีกเลี่ยงความซ้ำซ้อนในฐานข้อมูล
+    """
+    
+    def __init__(self, data_dir: str = "data/", cache_file: str = "data/processed_cache.json"):
+        self.data_dir = data_dir
+        self.cache_file = cache_file
+        # ใช้ SentenceSplitter ของ LlamaIndex เพื่อหั่นข้อความโดยรักษาความหมายและไม่ตัดกลางประโยค
+        # chunk_size: จำนวน Token สูงสุดต่อ 1 Chunk (เซ็ตไว้ 1024 เพื่อให้ครอบคลุมบริบทได้เพียงพอ)
+        # chunk_overlap: จำนวน Token ที่ซ้อนทับกันระหว่าง Chunk เพื่อป้องกันไม่ให้ข้อมูลหรือบริบทขาดตอน
+        self.node_parser = SentenceSplitter(chunk_size=1024, chunk_overlap=128)
+        self.processed_hashes = self._load_cache()
+
+    def _load_cache(self) -> set:
+        """
+        โหลด Cache ประวัติการประมวลผลจากไฟล์ JSON 
+        เพื่อตรวจสอบว่าไฟล์ PDF ตัวไหนเคยทำ Chunking และส่งเข้า Database ไปแล้ว
+        """
+        if os.path.exists(self.cache_file):
+            try:
+                with open(self.cache_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return set(data.get("processed_hashes", []))
+            except Exception as e:
+                logger.error(f"Error loading cache: {e}")
+        return set()
+
+    def _save_cache(self):
+        """
+        บันทึก Hash ของไฟล์ที่ประมวลผลสำเร็จแล้วลงไฟล์ JSON 
+        เพื่อให้การรันรอบหน้า ระบบจะข้ามเอกสารเหล่านี้ไปเลย
+        """
+        os.makedirs(os.path.dirname(self.cache_file), exist_ok=True)
+        with open(self.cache_file, "w", encoding="utf-8") as f:
+            json.dump({"processed_hashes": list(self.processed_hashes)}, f, indent=4)
+
+    def _get_file_hash(self, filepath: str) -> str:
+        """
+        สร้าง MD5 Hash จากเนื้อหาของไฟล์ทั้งหมด 
+        เพื่อใช้เป็น Unique ID สำหรับตรวจสอบความเปลี่ยนแปลงหรือความซ้ำซ้อนของไฟล์เอกสาร
+        """
+        hasher = hashlib.md5()
+        with open(filepath, "rb") as f:
+            buf = f.read()
+            hasher.update(buf)
+        return hasher.hexdigest()
+
+    def process_documents(self) -> List[TextNode]:
+        """
+        Workflow หลักของ DocumentProcessor:
+        1. โหลดเอกสารทั้งหมดจาก data_dir
+        2. เช็คว่าไฟล์ไหนยังไม่เคยประมวลผล (คำนวณผ่าน Hash)
+        3. หั่นเอกสารใหม่ที่เจอเป็น TextNode (Chunk) 
+        4. สร้าง Unique ID ให้กับแต่ละ Chunk (ID นี้จะทำหน้าที่เป็น Shared Key ระหว่าง Graph และ Vector DB)
+        5. อัปเดต Cache
+        """
+        if not os.path.exists(self.data_dir):
+            logger.warning(f"Data directory {self.data_dir} does not exist.")
+            return []
+
+        # โหลดเอกสารเฉพาะไฟล์ .pdf ด้วย SimpleDirectoryReader
+        reader = SimpleDirectoryReader(input_dir=self.data_dir, required_exts=[".pdf"])
+        documents = reader.load_data()
+        
+        all_nodes: List[TextNode] = []
+        new_hashes = set()
+        
+        # จัดกลุ่มเอกสารตามไฟล์ (LlamaIndex อาจแยก 1 ไฟล์เป็นหลายๆ Document object ตามหน้า)
+        file_to_docs = {}
+        for doc in documents:
+            filename = doc.metadata.get("file_name")
+            if filename not in file_to_docs:
+                file_to_docs[filename] = []
+            file_to_docs[filename].append(doc)
+
+        # ประมวลผลทีละไฟล์
+        for filename, docs in file_to_docs.items():
+            filepath = docs[0].metadata.get("file_path")
+            file_hash = self._get_file_hash(filepath)
+            
+            # [Caching Mechanism] ตรวจสอบว่าไฟล์นี้เคยถูกหั่นและนำไปใช้งานแล้วหรือยัง
+            if file_hash in self.processed_hashes:
+                logger.info(f"Skipping {filename}: already processed (Hash: {file_hash})")
+                continue
+                
+            logger.info(f"Processing new file: {filename}")
+            
+            # หั่นเอกสารออกเป็น Chunk ย่อยๆ (Nodes)
+            nodes = self.node_parser.get_nodes_from_documents(docs)
+            
+            # [Shared Chunk ID Assignment] รับประกันว่าแต่ละ Node มี ID ที่เป็นเอกลักษณ์ 
+            for i, node in enumerate(nodes):
+                # ใช้ Hash ของไฟล์ประกอบกับลำดับ (Index) เพื่อให้ได้ Chunk ID ที่เป็น Deterministic (รันกี่รอบก็ได้ค่าเดิม)
+                node.id_ = f"{file_hash}_chunk_{i}"
+                all_nodes.append(node)
+                
+            new_hashes.add(file_hash)
+            
+        # ถ้ามีไฟล์ใหม่ประมวลผลเสร็จ ให้บันทึกสถานะลง Cache ทันที
+        if new_hashes:
+            self.processed_hashes.update(new_hashes)
+            self._save_cache()
+            logger.info(f"Generated {len(all_nodes)} new chunks from {len(new_hashes)} files.")
+        else:
+            logger.info("No new files to process.")
+            
+        return all_nodes
+
+if __name__ == "__main__":
+    # ทดสอบรันการประมวลผลไฟล์ในโฟลเดอร์ data/
+    processor = DocumentProcessor()
+    nodes = processor.process_documents()
+    if nodes:
+        print(f"\n[Test Result] Sample Chunk ID: {nodes[0].id_}")
+        print(f"[Test Result] Sample Text: {nodes[0].text[:150]}...")
