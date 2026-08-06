@@ -45,7 +45,7 @@ def track_latency(func):
 CYPHER_TEMPLATES = {
     "entity_neighborhood": """
         MATCH (e:Entity {id: $entity_name})-[r]->(neighbor:Entity)
-        RETURN e.id AS source, type(r) AS relationship, neighbor.id AS target
+        RETURN e.id AS source, type(r) AS relationship, neighbor.id AS target, r.chunk_ids AS chunk_ids
         LIMIT 50
     """,
     "entity_concept": """

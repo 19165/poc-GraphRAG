@@ -151,6 +151,38 @@ class VectorClient:
             
         logger.info("HNSW index created and ef_search tuned successfully.")
 
+    def search(self, query: str, top_k: int = 3) -> List[Dict[str, str]]:
+        """
+        ค้นหาข้อความที่ใกล้เคียงกับคำถามมากที่สุดใน Vector DB
+        """
+        if not query:
+            return []
+            
+        logger.info(f"Searching vector DB for query: '{query}'")
+        # สร้าง embedding สำหรับคำถาม (ใช้ get_embeddings ที่มีอยู่แล้ว)
+        query_embedding = self.get_embeddings([query])[0]
+        
+        results = []
+        with self.conn.cursor() as cur:
+            # ค้นหาด้วย Cosine Distance (<=>) 
+            # และหาความคล้ายคลึงโดยคำนวณ 1 - distance
+            cur.execute(f"""
+                SELECT chunk_id, text, 1 - (embedding <=> %s::vector) AS similarity
+                FROM document_chunks
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s
+            """, (query_embedding, query_embedding, top_k))
+            
+            for row in cur.fetchall():
+                chunk_id, text, similarity = row
+                results.append({
+                    "chunk_id": chunk_id,
+                    "text": text,
+                    "similarity": similarity
+                })
+                
+        return results
+
     def close(self):
         if self.conn:
             self.conn.close()
