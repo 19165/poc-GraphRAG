@@ -131,6 +131,24 @@ class VectorClient:
                 
         logger.info(f"Successfully ingested {len(chunks)} chunks into Vector DB.")
 
+    def build_hnsw_index(self):
+        """
+        [Task 2.3] สร้าง HNSW Index บน Vector Column เพื่อทำให้การค้นหา Nearest Neighbors เร็วขึ้น
+        และตั้งค่า ef_search เพื่อความแม่นยำในการค้นหา (Recall)
+        """
+        logger.info("Building HNSW index on vector database...")
+        with self.conn.cursor() as cur:
+            # สร้าง Index แบบ HNSW โดยใช้ Cosine Distance (vector_cosine_ops)
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS document_chunks_embedding_idx 
+                ON document_chunks USING hnsw (embedding vector_cosine_ops) 
+                WITH (m = 16, ef_construction = 64)
+            """)
+            # ปรับจูนพารามิเตอร์ hnsw.ef_search 
+            cur.execute("SET hnsw.ef_search = 100")
+            
+        logger.info("HNSW index created and ef_search tuned successfully.")
+
     def close(self):
         if self.conn:
             self.conn.close()
@@ -144,6 +162,7 @@ if __name__ == "__main__":
             {"chunk_id": "test_002", "text": "PostgreSQL with pgvector provides scalable similarity search for RAG systems."}
         ]
         client.ingest_chunks(test_chunks)
+        client.build_hnsw_index()
         client.close()
     except Exception as e:
         logger.error(f"Test failed: {e}")
