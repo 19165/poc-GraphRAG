@@ -7,3 +7,4 @@ data
 uv.lock
 __pycache__/
 *.pyc
+models

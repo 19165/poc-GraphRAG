@@ -64,17 +64,38 @@ class VectorClient:
     @retry(stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=4, max=30))
     def _load_model_with_retry(self) -> SentenceTransformer:
         """
-        โหลดโมเดลเข้าหน่วยความจำ (หรือดาวน์โหลดหากยังไม่มีใน Local Cache)
+        โหลดโมเดลเข้าหน่วยความจำ โดยเช็ค Local Cache ก่อนเพื่อตัดปัญหาเน็ตเวิร์ค
+        (Offline mode ถ้าระบบเจอไฟล์โมเดลแล้ว)
         """
         logger.info(f"Loading embedding model: {self.model_name}...")
+        
+        # ค้นหาว่ามีโฟลเดอร์ Cache ของ HuggingFace สำหรับโมเดลนี้แล้วหรือยัง
+        # รูปแบบ: models--BAAI--bge-m3
+        safe_model_name = self.model_name.replace("/", "--")
+        cache_path = os.path.join(self.cache_dir, f"models--{safe_model_name}")
+        
+        local_only = False
+        if os.path.exists(cache_path) and os.path.isdir(cache_path) and "snapshots" in os.listdir(cache_path):
+            logger.info(f"Local cache found at {cache_path}. Forcing local_files_only=True to prevent network hangs.")
+            local_only = True
+            
         try:
-            # ใช้ SentenceTransformer โหลดโมเดล (จะเช็ค cache_folder อัตโนมัติ)
-            model = SentenceTransformer(self.model_name, cache_folder=self.cache_dir)
+            model = SentenceTransformer(
+                self.model_name, 
+                cache_folder=self.cache_dir,
+                local_files_only=local_only
+            )
             logger.info("Embedding model loaded successfully.")
             return model
         except Exception as e:
-            logger.error(f"Error loading model {self.model_name}. Retrying... Error: {e}")
-            raise
+            if local_only:
+                logger.warning(f"Incomplete local cache detected. Falling back to download... (Error: {e})")
+                model = SentenceTransformer(self.model_name, cache_folder=self.cache_dir, local_files_only=False)
+                logger.info("Embedding model downloaded and loaded successfully.")
+                return model
+            else:
+                logger.error(f"Error loading model {self.model_name}. Retrying... Error: {e}")
+                raise
 
     def get_embeddings(self, texts: List[str]) -> List[List[float]]:
         """แปลงข้อความเป็น Vector (Embedding)"""
