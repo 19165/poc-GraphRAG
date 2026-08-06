@@ -3,16 +3,27 @@ import os
 import logging
 from typing import List
 
+# ตั้งค่า Logging เพื่อใช้ตรวจสอบการทำงาน (Monitoring) ของ Script เวลารันจริง
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = "data/") -> List[str]:
     """
-    Fetches arXiv papers based on a search query and downloads the PDFs to a local directory for caching.
+    ฟังก์ชันสำหรับค้นหาและดาวน์โหลดเปเปอร์วิจัยจาก arXiv (Data Ingestion)
+    และทำการบันทึกไฟล์ (Local Caching) เพื่อประหยัดเวลา/ลดการโหลดซ้ำในการรันครั้งถัดไป
+    
+    Args:
+        query: เงื่อนไขการค้นหา (เช่น 'all:"LLM Agent"')
+        max_results: จำนวนเปเปอร์สูงสุดที่ต้องการดึงมา
+        output_dir: โฟลเดอร์ปลายทางสำหรับเก็บไฟล์ (ค่าเริ่มต้นคือ data/)
     """
+    # ตรวจสอบและสร้างโฟลเดอร์สำหรับเก็บไฟล์ หากยังไม่มี
     os.makedirs(output_dir, exist_ok=True)
     
+    # สร้าง Client ของ arXiv สำหรับยิง API
     client = arxiv.Client()
+    
+    # ตั้งค่าพารามิเตอร์การค้นหา (เรียงตามวันที่ตีพิมพ์ล่าสุด)
     search = arxiv.Search(
         query=query,
         max_results=max_results,
@@ -22,18 +33,24 @@ def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = "data
     
     downloaded_files = []
     
+    # วนลูปนำผลลัพธ์การค้นหาทีละรายการมาดาวน์โหลด
     for result in client.results(search):
+        # ใช้ Short ID เป็นชื่อไฟล์เพื่อความกระชับและไม่ซ้ำซ้อน (เช่น 2310.12345.pdf)
         filename = f"{result.get_short_id()}.pdf"
         pdf_path = os.path.join(output_dir, filename)
         
+        # [Caching Logic] เช็คก่อนว่ามีไฟล์นี้อยู่ในเครื่องแล้วหรือยัง ถ้ามีแล้วให้ข้ามการโหลด
         if not os.path.exists(pdf_path):
             logger.info(f"Downloading: {result.title} -> {pdf_path}")
             try:
+                # ใช้ urllib ดึงข้อมูลจาก URL ของ PDF มาบันทึกลงไฟล์โดยตรง
+                # (เนื่องจาก Library arxiv เวอร์ชั่นใหม่มีการปรับเปลี่ยน API ไม่ให้ดาวน์โหลด PDF ตรงๆ จาก object)
                 import urllib.request
                 urllib.request.urlretrieve(result.pdf_url, pdf_path)
             except Exception as e:
                 logger.error(f"Failed to download {result.title}: {e}")
         else:
+            # หากมีไฟล์อยู่แล้วใน Cache แจ้งเตือนและข้ามไป
             logger.info(f"Cache hit: {pdf_path} already exists. Skipping download.")
             
         downloaded_files.append(pdf_path)
@@ -41,5 +58,5 @@ def fetch_arxiv_papers(query: str, max_results: int = 5, output_dir: str = "data
     return downloaded_files
 
 if __name__ == "__main__":
-    # Test the ingestion by downloading 5 recent AI Agent papers
+    # ใช้สำหรับทดสอบการทำงานของฟังก์ชัน โหลดเฉพาะ 5 เปเปอร์ล่าสุด
     fetch_arxiv_papers(query='all:"LLM Agent" OR all:"AI Agent"', max_results=5)

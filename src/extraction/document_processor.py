@@ -127,4 +127,6 @@ if __name__ == "__main__":
     nodes = processor.process_documents()
     if nodes:
         print(f"\n[Test Result] Sample Chunk ID: {nodes[0].id_}")
-        print(f"[Test Result] Sample Text: {nodes[0].text[:150]}...")
+        # ใช้ encode/decode เพื่อป้องกัน Error เวลารันบน Windows Console (cp1252) ที่ไม่รองรับอักขระพิเศษบางตัว
+        safe_text = nodes[0].text[:150].encode('utf-8', 'replace').decode('utf-8', 'replace')
+        print(f"[Test Result] Sample Text: {safe_text}...")
