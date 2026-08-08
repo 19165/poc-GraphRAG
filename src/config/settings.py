@@ -13,7 +13,8 @@ class Settings(BaseModel):
     
     # Processing Limits
     chunk_size: int = Field(default=1024)
-    chunk_overlap: int = Field(default=128)
+    chunk_overlap: int = Field(default=32)
+    hierarchical_chunk_sizes: list = Field(default_factory=lambda: [2048, 512, 128])
     latency_warning_threshold_ms: int = Field(default=300)
     
     # Neo4j Settings

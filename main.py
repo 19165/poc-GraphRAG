@@ -50,6 +50,7 @@ class GraphRAGApplication:
     def _process_query(self, query: str):
         graph_results = []
         vector_results = []
+        parent_results = []
         
         with self.console.status("[bold cyan]Routing query...[/bold cyan]") as status:
             route = self.router.route_query(query)
@@ -61,12 +62,19 @@ class GraphRAGApplication:
                 self.console.print(f"[dim]Graph retrieved {len(graph_results)} paths.[/dim]")
                 
             if route in [RouteType.VECTOR, RouteType.BOTH]:
-                status.update("[bold yellow]Retrieving from Vector DB...[/bold yellow]")
+                status.update("[bold yellow]Retrieving from Vector DB (Leaf nodes)...[/bold yellow]")
                 vector_results = self.vector_retriever.retrieve(query)
-                self.console.print(f"[dim]Vector retrieved {len(vector_results)} chunks.[/dim]")
+                self.console.print(f"[dim]Vector retrieved {len(vector_results)} leaf chunks.[/dim]")
+                
+                # Retrieve broader context using the graph
+                if vector_results:
+                    status.update("[bold yellow]Expanding Leaf Context via Graph...[/bold yellow]")
+                    leaf_ids = [r["chunk_id"] for r in vector_results]
+                    parent_results = self.graph_retriever.get_parent_texts(leaf_ids)
+                    self.console.print(f"[dim]Graph expanded {len(parent_results)} parent contexts.[/dim]")
                 
             status.update("[bold green]Generating grounded answer...[/bold green]")
-            final_answer = self.answer_builder.build_answer(query, graph_results, vector_results)
+            final_answer = self.answer_builder.build_answer(query, graph_results, vector_results, parent_results)
             
         self.console.print(Panel(Markdown(final_answer), title="Answer", border_style="green"))
 

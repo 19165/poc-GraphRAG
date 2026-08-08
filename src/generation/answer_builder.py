@@ -52,6 +52,24 @@ class AnswerBuilder:
                 clean_text = text.replace('\n', ' ').strip()
                 lines.append(f"[{chunk_id}] {clean_text}")
         return "\n".join(lines)
+        
+    def _build_parent_context_string(self, parent_results: List[Dict[str, Any]], valid_chunk_ids: Set[str]) -> str:
+        """เตรียมข้อมูลจาก Parent Nodes ที่เป็นบริบทที่กว้างกว่า Leaf"""
+        if not parent_results:
+            return ""
+            
+        lines = []
+        for r in parent_results:
+            leaf_id = r.get('leaf_id')
+            parent_text = r.get('parent_text', '')
+            level = r.get('parent_level', 'parent')
+            
+            # อนุญาตให้อ้างอิงถึง leaf_id ได้แม้มาจาก parent context
+            if leaf_id:
+                valid_chunk_ids.add(leaf_id)
+                clean_text = parent_text.replace('\n', ' ').strip()
+                lines.append(f"[{leaf_id}] ({level} context): {clean_text}")
+        return "\n".join(lines)
 
     def _verify_citations(self, answer: str, valid_chunk_ids: Set[str]) -> str:
         """
@@ -66,11 +84,12 @@ class AnswerBuilder:
                 answer = answer.replace(f"[{tag}]", "")
         return answer
 
-    def build_answer(self, query: str, graph_results: List[Dict], vector_results: List[Dict]) -> str:
+    def build_answer(self, query: str, graph_results: List[Dict], vector_results: List[Dict], parent_results: List[Dict] = None) -> str:
         valid_chunk_ids = set()
         
         graph_ctx = self._build_graph_context_string(graph_results, valid_chunk_ids)
         vector_ctx = self._build_vector_context_string(vector_results, valid_chunk_ids)
+        parent_ctx = self._build_parent_context_string(parent_results or [], valid_chunk_ids)
         
         prompt = f"""You are a highly analytical and grounded AI assistant. 
 Answer the user's question using ONLY the provided contexts.
@@ -85,6 +104,9 @@ If the contexts do not contain the answer, reply with exactly: "I do not have en
 
 === Vector Context (Detailed Passages) ===
 {vector_ctx}
+
+=== Broader Context (Parent Chunks) ===
+{parent_ctx}
 
 Question: {query}
 Answer:"""

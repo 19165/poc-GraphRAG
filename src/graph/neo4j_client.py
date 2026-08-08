@@ -92,6 +92,35 @@ class Neo4jClient:
                 
         logger.info(f"Ingested {len(entities)} entities and {len(relationships)} relationships from chunk {chunk_id}.")
 
+    def ingest_chunk_hierarchy(self, chunk_id: str, text: str, level: str, parent_ids: List[str]):
+        """
+        บันทึก Node แบบ Hierarchical Chunking ลง Neo4j
+        พร้อมระบุระดับชั้น (level) และเชื่อมความสัมพันธ์ (CONTAINS) ไปยัง Parent
+        """
+        try:
+            with self.driver.session() as session:
+                # 1. บันทึก/อัปเดต Chunk Node ปัจจุบัน
+                session.run(
+                    """
+                    MERGE (c:Chunk {id: $chunk_id})
+                    SET c.text = $text, c.level = $level
+                    """,
+                    chunk_id=chunk_id, text=text, level=level
+                )
+                
+                # 2. เชื่อมความสัมพันธ์กับ Parent Nodes
+                for p_id in parent_ids:
+                    session.run(
+                        """
+                        MERGE (p:Chunk {id: $parent_id})
+                        MERGE (c:Chunk {id: $chunk_id})
+                        MERGE (p)-[:CONTAINS]->(c)
+                        """,
+                        parent_id=p_id, chunk_id=chunk_id
+                    )
+        except Exception as e:
+            logger.error(f"Error ingesting chunk hierarchy for {chunk_id}: {e}")
+
 if __name__ == "__main__":
     # Test (ต้องรัน docker-compose up -d ก่อน)
     client = Neo4jClient()

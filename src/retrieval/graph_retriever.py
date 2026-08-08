@@ -77,6 +77,37 @@ Output: """
                     
         return results
 
+    def get_parent_texts(self, leaf_ids: List[str]) -> List[Dict[str, Any]]:
+        """
+        นำ Leaf Chunk IDs ที่ได้จาก Vector Search มาค้นหา Parent Text ที่กว้างขึ้น
+        จาก Neo4j โดยตามเส้นทาง (Parent)-[:CONTAINS*1..2]->(Leaf)
+        """
+        if not leaf_ids:
+            return []
+            
+        results = []
+        try:
+            with self.neo4j.driver.session() as session:
+                query = """
+                UNWIND $leaf_ids AS leaf_id
+                MATCH (parent:Chunk)-[:CONTAINS*1..2]->(leaf:Chunk {id: leaf_id})
+                WHERE parent.level = 'middle' OR parent.level = 'root'
+                RETURN leaf.id AS leaf_id, parent.text AS parent_text, parent.level AS parent_level
+                """
+                # เพื่อหลีกเลี่ยงผลลัพธ์ซ้ำซ้อน จะดึงแค่ middle หรือ root ก็ได้ แต่เอามาหมดก่อน
+                result = session.run(query, leaf_ids=leaf_ids)
+                
+                for record in result:
+                    results.append({
+                        "leaf_id": record["leaf_id"],
+                        "parent_text": record["parent_text"],
+                        "parent_level": record["parent_level"]
+                    })
+        except Exception as e:
+            logger.error(f"Error fetching parent texts from graph: {e}")
+            
+        return results
+
 if __name__ == "__main__":
     retriever = GraphRetriever(model_name="gemma4:cloud")
     # ลองค้นหาคำถามที่มีอยู่ในเปเปอร์ที่เราโหลดไป (RAC)

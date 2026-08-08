@@ -4,8 +4,8 @@ import json
 import logging
 from typing import List, Dict, Any
 from llama_index.core import SimpleDirectoryReader
-from llama_index.core.node_parser import SentenceSplitter
-from llama_index.core.schema import TextNode
+from llama_index.core.node_parser import HierarchicalNodeParser
+from llama_index.core.schema import TextNode, NodeRelationship
 
 from src.config import settings
 
@@ -22,11 +22,10 @@ class DocumentProcessor:
     def __init__(self, data_dir: str = None, cache_file: str = None):
         self.data_dir = data_dir or settings.data_dir
         self.cache_file = cache_file or settings.processed_cache_file
-        # ใช้ SentenceSplitter ของ LlamaIndex เพื่อหั่นข้อความโดยรักษาความหมายและไม่ตัดกลางประโยค
-        # chunk_size: จำนวน Token สูงสุดต่อ 1 Chunk (เซ็ตไว้เพื่อให้ครอบคลุมบริบทได้เพียงพอ)
-        # chunk_overlap: จำนวน Token ที่ซ้อนทับกันระหว่าง Chunk เพื่อป้องกันไม่ให้ข้อมูลหรือบริบทขาดตอน
-        self.node_parser = SentenceSplitter(
-            chunk_size=settings.chunk_size, 
+        
+        # ใช้ HierarchicalNodeParser ในการตัดแบ่งเป็นลำดับชั้น
+        self.node_parser = HierarchicalNodeParser.from_defaults(
+            chunk_sizes=settings.hierarchical_chunk_sizes,
             chunk_overlap=settings.chunk_overlap
         )
         self.processed_hashes = self._load_cache()
@@ -97,6 +96,8 @@ class DocumentProcessor:
         for filename, docs in file_to_docs.items():
             self._process_single_document_group(filename, docs, all_nodes, new_hashes)
             
+        return all_nodes
+            
     def _process_single_document_group(self, filename: str, docs: List[Any], all_nodes: List[TextNode], new_hashes: set):
         """แยกการประมวลผลแต่ละไฟล์ออกมาเพื่อ SRP"""
         filepath = docs[0].metadata.get("file_path")
@@ -109,13 +110,28 @@ class DocumentProcessor:
             
         logger.info(f"Processing new file: {filename}")
         
-        # หั่นเอกสารออกเป็น Chunk ย่อยๆ (Nodes)
+        # หั่นเอกสารออกเป็น Chunk ย่อยๆ แบบ Hierarchical
         nodes = self.node_parser.get_nodes_from_documents(docs)
         
-        # [Shared Chunk ID Assignment] รับประกันว่าแต่ละ Node มี ID ที่เป็นเอกลักษณ์ 
-        for i, node in enumerate(nodes):
-            # ใช้ Hash ของไฟล์ประกอบกับลำดับ (Index) เพื่อให้ได้ Chunk ID ที่เป็น Deterministic (รันกี่รอบก็ได้ค่าเดิม)
-            node.id_ = f"{file_hash}_chunk_{i}"
+        # ปรับ Chunk ID ให้สัมพันธ์กับ file_hash เพื่อความสอดคล้องกันข้ามรัน 
+        for node in nodes:
+            # Llama-index generate node.node_id ให้อัตโนมัติ เราจะ append file_hash ข้างหน้า
+            # เพื่อให้มั่นใจว่า uniqueness ต่อไฟล์
+            original_id = node.node_id
+            node.id_ = f"{file_hash}_{original_id}"
+            
+            # เก็บระดับชั้นเพื่อความสะดวก
+            is_leaf = NodeRelationship.CHILD not in node.relationships
+            is_root = NodeRelationship.PARENT not in node.relationships
+            
+            node.metadata["file_hash"] = file_hash
+            if is_leaf:
+                node.metadata["level"] = "leaf"
+            elif is_root:
+                node.metadata["level"] = "root"
+            else:
+                node.metadata["level"] = "middle"
+                
             all_nodes.append(node)
             
         new_hashes.add(file_hash)
