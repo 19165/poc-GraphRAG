@@ -60,7 +60,7 @@ def parse_markdown_to_sections(
             for h_val in current_headers.values():
                 if h_val:
                     # Clean markdown links from header text before matching
-                    clean_h = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", h_val).strip()
+                    clean_h = re.sub(r"\[([^\]]*)\]\((?:[^()]+|\([^()]*\))*\)", r"\1", h_val).strip()
                     
                     # 1. Direct match with user-provided excluded sections
                     if clean_h in excluded_sections:
@@ -156,7 +156,7 @@ def parse_markdown_to_sections(
                 char_name = file_path.stem.replace("project-imas_wiki_", "").replace("_", " ")
             else:
                 # Clean links from character name if any
-                char_name = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", char_name).strip()
+                char_name = re.sub(r"\[([^\]]*)\]\((?:[^()]+|\([^()]*\))*\)", r"\1", char_name).strip()
                 
             sentences = []
             for row in table_rows:
@@ -165,7 +165,7 @@ def parse_markdown_to_sections(
                     # Clean formatting
                     key = key.replace("_", "").strip().rstrip(":").strip()
                     # Clean value links and brackets
-                    val = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", val)
+                    val = re.sub(r"\[([^\]]*)\]\((?:[^()]+|\([^()]*\))*\)", r"\1", val)
                     val = re.sub(r"\s*\([^)]*\)", "", val)
                     val = val.strip("|").strip()
                     
@@ -179,7 +179,7 @@ def parse_markdown_to_sections(
         elif token.type == "inline":
             text = token.content.strip()
             # Clean markdown link formatting: [Name](/Link) -> Name
-            text_clean = re.sub(r"\[(.*?)\]\(.*?\)", r"\1", text)
+            text_clean = re.sub(r"\[([^\]]*)\]\((?:[^()]+|\([^()]*\))*\)", r"\1", text)
             if text_clean:
                 current_text_blocks.append(text_clean)
                 

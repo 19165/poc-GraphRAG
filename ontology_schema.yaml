@@ -1,0 +1,45 @@
+entity_types:
+  Idol:
+    description: "A pop idol character (e.g. Amana Osaki)"
+    properties:
+      - age
+      - height
+      - weight
+      - birthday
+      - blood_type
+      - handedness
+      - three_sizes
+  Unit:
+    description: "An idol unit or group (e.g. Alstroemeria)"
+    properties: []
+  VoiceActor:
+    description: "The voice actress of the character (e.g. Honoka Kuroki)"
+    properties: []
+  Hobby:
+    description: "Hobbies and activities the idol likes (e.g. Shopping)"
+    properties: []
+  Hometown:
+    description: "The place where the idol was born/raised (e.g. Aichi)"
+    properties: []
+
+relationship_types:
+  MEMBER_OF_UNIT:
+    description: "Connects an Idol to a Unit (e.g., Idol MEMBER_OF_UNIT Unit)"
+    source_type: "Idol"
+    target_type: "Unit"
+  VOICED_BY:
+    description: "Connects an Idol to their VoiceActor (e.g., Idol VOICED_BY VoiceActor)"
+    source_type: "Idol"
+    target_type: "VoiceActor"
+  TWIN_SISTER_OF:
+    description: "Connects twin sisters (e.g., Idol TWIN_SISTER_OF Idol)"
+    source_type: "Idol"
+    target_type: "Idol"
+  HAS_HOBBY:
+    description: "Connects an Idol to their Hobby (e.g., Idol HAS_HOBBY Hobby)"
+    source_type: "Idol"
+    target_type: "Hobby"
+  BORN_IN:
+    description: "Connects an Idol to their Hometown (e.g., Idol BORN_IN Hometown)"
+    source_type: "Idol"
+    target_type: "Hometown"
