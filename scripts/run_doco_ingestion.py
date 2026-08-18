@@ -267,8 +267,8 @@ async def run_pipeline(
 def main():
     parser = argparse.ArgumentParser(description="Run DoCo & Knowledge Graph Ingestion Pipeline with Caching & Rich Logging")
     parser.add_argument("--pdf-path", type=str, default="data/Chapter 6.pdf", help="Path to PDF textbook")
-    parser.add_argument("--doc-id", type=str, default="chapter_6", help="Unique document identifier")
-    parser.add_argument("--title", type=str, default="Chapter 6", help="Document Title")
+    parser.add_argument("--doc-id", type=str, default=None, help="Unique document identifier (defaults to derived PDF filename)")
+    parser.add_argument("--title", type=str, default=None, help="Document Title (defaults to PDF filename)")
     parser.add_argument("--skip-extraction", action="store_true", help="Skip LLM triple extraction (parse & vector only)")
     parser.add_argument("--clear-cache", action="store_true", help="Force re-run and ignore existing disk cache")
 
@@ -278,11 +278,15 @@ def main():
         console.print(f"[bold red]Error: PDF file does not exist at:[/bold red] {pdf_file}")
         sys.exit(1)
 
+    # Auto-derive doc_id and title from PDF filename if not explicitly provided
+    doc_id = args.doc_id or pdf_file.stem.lower().replace(" ", "_").replace("-", "_")
+    title = args.title or pdf_file.stem
+
     asyncio.run(
         run_pipeline(
             pdf_path=pdf_file,
-            doc_id=args.doc_id,
-            title=args.title,
+            doc_id=doc_id,
+            title=title,
             skip_extraction=args.skip_extraction,
             clear_cache=args.clear_cache,
         )
