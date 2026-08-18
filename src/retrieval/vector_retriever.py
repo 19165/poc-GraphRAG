@@ -44,6 +44,7 @@ class VectorRetriever:
         self,
         query: str,
         top_k: int = 5,
+        ef_search: int = 100,
         filter_document_id: Optional[str] = None,
     ) -> VectorRetrievalResult:
         """
@@ -61,6 +62,7 @@ class VectorRetriever:
             raw_hits = await self.pgvector.vector_search(
                 query_embedding=query_embedding,
                 top_k=top_k,
+                ef_search=ef_search,
                 filter_document_id=filter_document_id,
             )
 

@@ -158,10 +158,12 @@ class PgVectorManager:
         self,
         query_embedding: List[float],
         top_k: int = 5,
+        ef_search: int = 100,
         filter_document_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Performs approximate nearest neighbor cosine search using HNSW index.
+        Sets session-level hnsw.ef_search dynamically for precision tuning.
         """
         await self.connect()
         emb_str = f"[{','.join(map(str, query_embedding))}]"
@@ -183,6 +185,7 @@ class PgVectorManager:
 
         try:
             async with self.pool.acquire() as conn:
+                await conn.execute(f"SET LOCAL hnsw.ef_search = {ef_search};")
                 rows = await conn.fetch(query, *params)
                 return [dict(row) for row in rows]
         except (asyncpg.InterfaceError, asyncpg.PostgresConnectionError):
@@ -190,5 +193,6 @@ class PgVectorManager:
             self.pool = None
             await self.connect()
             async with self.pool.acquire() as conn:
+                await conn.execute(f"SET LOCAL hnsw.ef_search = {ef_search};")
                 rows = await conn.fetch(query, *params)
                 return [dict(row) for row in rows]

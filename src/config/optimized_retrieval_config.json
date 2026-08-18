@@ -1,0 +1,18 @@
+{
+  "name": "Exp-5 [Production Max: ef=150 + Reranker + Conf 0.85]",
+  "params": {
+    "ef_search": 150,
+    "cosine_threshold": 0.45,
+    "top_k_candidates": 15,
+    "final_top_k": 5,
+    "expand_next_chunk": true,
+    "min_graph_confidence": 0.85,
+    "max_graph_facts": 25,
+    "enable_reranker": true,
+    "rrf_k": 60
+  },
+  "hit_rate": 80.0,
+  "mrr": 0.5166666666666667,
+  "avg_latency_ms": 22876.81381999282,
+  "avg_facts": 18.4
+}
