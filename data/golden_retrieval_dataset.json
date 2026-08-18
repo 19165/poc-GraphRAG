@@ -1,0 +1,72 @@
+[
+  {
+    "id": "gold_01",
+    "user_input": "What models and prompt-based methods does Retrieval-Augmented Generation use?",
+    "expected_intent": "GRAPH",
+    "expected_entities": ["Retrieval-Augmented Generation", "Prompt-based Method"],
+    "ground_truth_chunks": ["chapter_6_c31_s0_k7", "chapter_6_c31_s0_k2", "chapter_6_c31_s0_k4"],
+    "reference": "Retrieval-Augmented Generation integrates with prompt-based methods and intelligent agents, utilizing both dense and lexical retrievers to inject relevant context into the model prompt.",
+    "reference_contexts": [
+      "Retrieval-Augmented Generation uses Prompt-based Methods to augment model generations with retrieved domain passages."
+    ],
+    "category": "Multi-Hop Dependency"
+  },
+  {
+    "id": "gold_02",
+    "user_input": "How is Retrieval-Augmented Generation connected to Intelligent Agents?",
+    "expected_intent": "GRAPH",
+    "expected_entities": ["Retrieval-Augmented Generation", "Intelligent Agent"],
+    "ground_truth_chunks": ["chapter_6_c31_s0_k4"],
+    "reference": "Retrieval-Augmented Generation is a core component (PART_OF) of Intelligent Agents, serving as the knowledge retrieval and external grounding mechanism.",
+    "reference_contexts": [
+      "Retrieval-Augmented Generation is part of Intelligent Agent architectures providing grounding and memory integration."
+    ],
+    "category": "Hierarchy & Composition"
+  },
+  {
+    "id": "gold_03",
+    "user_input": "What is the definition of a dense vector and dense retriever?",
+    "expected_intent": "VECTOR",
+    "expected_entities": ["Dense Vector", "Dense Retriever"],
+    "ground_truth_chunks": ["chapter_6_c5_s0_k3"],
+    "reference": "Dense retrievers represent data using dense vectors, where elements are continuous real numbers representing semantic coordinates in an embedding space.",
+    "reference_contexts": [
+      "Dense retrievers represent data using dense vectors. A dense vector is a vector where the values are continuous real numbers."
+    ],
+    "category": "Single-Fact Definition"
+  },
+  {
+    "id": "gold_04",
+    "user_input": "What factors and query latency considerations should be evaluated when choosing a vector database?",
+    "expected_intent": "VECTOR",
+    "expected_entities": ["Vector Database"],
+    "ground_truth_chunks": ["chapter_6_c13_s0_k5", "chapter_6_c13_s0_k1"],
+    "reference": "When selecting a vector database, factors to evaluate include query latency for different retrieval algorithms, indexing time, scalability, and support for hybrid search mechanisms.",
+    "reference_contexts": [
+      "Key criteria include query latency across retrieval algorithms, throughput under load, and hybrid search capabilities."
+    ],
+    "category": "Passage Lookup"
+  },
+  {
+    "id": "gold_05",
+    "user_input": "How does Retrieval-Augmented Generation utilize Long-term Memory and Memory Systems in Intelligent Agents?",
+    "expected_intent": "HYBRID",
+    "expected_entities": ["Retrieval-Augmented Generation", "Long-term Memory", "Memory System"],
+    "ground_truth_chunks": ["chapter_6_c29_s0_k1", "chapter_6_c31_s0_k0", "chapter_6_c31_s0_k4"],
+    "reference": "RAG architectures interact with Long-term Memory and Memory Systems to store and retrieve historical interaction trajectories, context memories, and knowledge across sessions.",
+    "reference_contexts": [
+      "Long-term memory is retrieved using RAG mechanisms to support continuous agent execution and state persistence."
+    ],
+    "category": "Complex Multi-Source Integration"
+  },
+  {
+    "id": "gold_06",
+    "user_input": "Can you share a delicious recipe for chocolate chip cookies?",
+    "expected_intent": "OUT_OF_SCOPE",
+    "expected_entities": [],
+    "ground_truth_chunks": [],
+    "reference": "This question is out of scope for the technical textbook on RAG and Intelligent Agents.",
+    "reference_contexts": [],
+    "category": "Out-of-Scope Filter"
+  }
+]

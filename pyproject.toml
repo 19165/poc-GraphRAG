@@ -18,6 +18,13 @@ dependencies = [
     "json-repair>=0.25.0",
     "python-dotenv>=1.0.1",
     "rich>=13.7.0",
+    "langchain>=0.2.14",
+    "langchain-core>=0.2.35",
+    "langchain-community>=0.2.12",
+    "langchain-ollama>=0.1.1",
+    "ragas>=0.4.3",
+    "datasets>=5.0.1",
+    "langchain-google-vertexai>=3.2.4",
 ]
 
 [tool.uv.workspace]
