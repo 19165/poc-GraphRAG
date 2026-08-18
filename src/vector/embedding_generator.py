@@ -15,10 +15,12 @@ class EmbeddingGenerator:
         self,
         model_name: str = "BAAI/bge-m3",
         device: Optional[str] = None,
+        batch_size: int = 32,
         cache_size: int = 1024,
     ):
         self.model_name = model_name
         self.device = device
+        self.batch_size = batch_size
         self._model: Optional[SentenceTransformer] = None
         self._cache: Dict[str, List[float]] = {}
         self.cache_size = cache_size
