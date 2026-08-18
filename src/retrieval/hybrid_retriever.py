@@ -1,3 +1,4 @@
+import asyncio
 from typing import List, Dict, Any, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 
@@ -107,14 +108,29 @@ class HybridRetriever:
         graph_ranks: Dict[str, int] = {}
         all_entities: Set[str] = set(routing.focus_entities)
 
-        # Step 2: Neo4j Graph Traversal (with confidence filtering)
-        if routing.intent in [QueryIntent.GRAPH, QueryIntent.HYBRID] or routing.focus_entities:
-            graph_res = await self.graph.retrieve_by_entities(
-                entity_names=routing.focus_entities,
-                template_name=routing.recommended_template,
-                limit=cfg.max_graph_facts,
+        # Step 2 & 3: Parallel Execution of Neo4j Graph Traversal & pgvector Semantic Search
+        async def fetch_graph() -> Optional[GraphRetrievalResult]:
+            if routing.intent in [QueryIntent.GRAPH, QueryIntent.HYBRID] or routing.focus_entities:
+                return await self.graph.retrieve_by_entities(
+                    entity_names=routing.focus_entities,
+                    template_name=routing.recommended_template,
+                    limit=cfg.max_graph_facts,
+                )
+            return None
+
+        async def fetch_vector() -> VectorRetrievalResult:
+            return await self.vector.retrieve(
+                query=query,
+                top_k=cfg.top_k_candidates,
+                ef_search=cfg.ef_search,
+                filter_document_id=filter_document_id,
             )
-            # Filter graph facts by min_graph_confidence
+
+        # Run both independent database engines simultaneously!
+        graph_res, vector_res = await asyncio.gather(fetch_graph(), fetch_vector())
+
+        # Process Graph Results
+        if graph_res is not None:
             for f in graph_res.facts:
                 if f.confidence >= cfg.min_graph_confidence:
                     graph_facts.append(f)
@@ -127,14 +143,7 @@ class HybridRetriever:
             for idx, cid in enumerate(graph_res.source_chunk_ids, start=1):
                 graph_ranks[cid] = idx
 
-        # Step 3: pgvector Dense Semantic Search (with ef_search and cosine threshold)
-        vector_res = await self.vector.retrieve(
-            query=query,
-            top_k=cfg.top_k_candidates,
-            ef_search=cfg.ef_search,
-            filter_document_id=filter_document_id,
-        )
-
+        # Process Vector Results
         for rank_idx, vh in enumerate(vector_res.hits, start=1):
             if vh.cosine_similarity >= cfg.cosine_threshold:
                 assembled_chunks[vh.chunk_id] = GroundedContextChunk(

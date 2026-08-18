@@ -28,6 +28,7 @@ class CrossEncoderReranker:
     """
     High-precision Cross-Encoder Re-ranker using BAAI/bge-reranker-large.
     Runs locally on PyTorch to re-score candidate passages against the query.
+    Includes in-memory scoring cache to avoid redundant cross-encoder computations.
     """
 
     def __init__(
@@ -35,21 +36,32 @@ class CrossEncoderReranker:
         model_name: str = "BAAI/bge-reranker-large",
         max_length: int = 512,
         device: Optional[str] = None,
+        cache_size: int = 2048,
     ):
         self.model_name = model_name
         self.max_length = max_length
         self.device = device
         self._model: Optional[CrossEncoder] = None
+        self._cache: Dict[Tuple[str, str], float] = {}
+        self.cache_size = cache_size
 
     def _get_model(self) -> CrossEncoder:
-        """Lazy load the CrossEncoder model."""
+        """Loads the CrossEncoder model with local cache priority."""
         if self._model is None:
             logger.info(f"⏳ Loading Cross-Encoder Model: [bold cyan]{self.model_name}[/bold cyan]...")
-            self._model = CrossEncoder(
-                self.model_name,
-                max_length=self.max_length,
-                device=self.device,
-            )
+            try:
+                self._model = CrossEncoder(
+                    self.model_name,
+                    max_length=self.max_length,
+                    device=self.device,
+                    local_files_only=True,
+                )
+            except Exception:
+                self._model = CrossEncoder(
+                    self.model_name,
+                    max_length=self.max_length,
+                    device=self.device,
+                )
             logger.info(f"✅ Loaded Cross-Encoder [bold green]{self.model_name}[/bold green] successfully!")
         return self._model
 
@@ -71,15 +83,32 @@ class CrossEncoderReranker:
             return []
 
         model = self._get_model()
-        pairs: List[Tuple[str, str]] = [(query, c.content) for c in candidates]
+        pairs_to_predict: List[Tuple[str, str]] = []
+        pair_indices: List[int] = []
+        scores: List[float] = [0.0] * len(candidates)
 
-        # Execute scoring in async thread pool
-        scores = await asyncio.to_thread(
-            model.predict,
-            pairs,
-            batch_size=32,
-            show_progress_bar=False,
-        )
+        # Check cache first
+        for idx, c in enumerate(candidates):
+            pair_key = (query, c.content)
+            if pair_key in self._cache:
+                scores[idx] = self._cache[pair_key]
+            else:
+                pairs_to_predict.append(pair_key)
+                pair_indices.append(idx)
+
+        # Compute missing scores in thread pool
+        if pairs_to_predict:
+            predicted = await asyncio.to_thread(
+                model.predict,
+                pairs_to_predict,
+                batch_size=32,
+                show_progress_bar=False,
+            )
+            for idx, p_score in zip(pair_indices, predicted):
+                scores[idx] = float(p_score)
+                pair_key = (query, candidates[idx].content)
+                if len(self._cache) < self.cache_size:
+                    self._cache[pair_key] = float(p_score)
 
         scored_candidates: List[Tuple[RerankCandidate, float]] = list(zip(candidates, scores))
         scored_candidates.sort(key=lambda x: x[1], reverse=True)
