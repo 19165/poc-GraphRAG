@@ -1,45 +1,110 @@
-entity_types:
-  Idol:
-    description: "A pop idol character (e.g. Amana Osaki)"
+# =====================================================================
+# Document Component (DoCo) & CS/AI Academic Domain Ontology Schema
+# =====================================================================
+
+structural_types:
+  Document:
+    description: "The root document or textbook"
     properties:
-      - age
-      - height
-      - weight
-      - birthday
-      - blood_type
-      - handedness
-      - three_sizes
-  Unit:
-    description: "An idol unit or group (e.g. Alstroemeria)"
+      - title
+      - author
+      - year
+  Chapter:
+    description: "A major chapter within the textbook"
+    properties:
+      - chapter_number
+      - title
+  Section:
+    description: "A section or subsection under a chapter"
+    properties:
+      - section_number
+      - title
+      - level
+  Chunk:
+    description: "A semantic text block or paragraph unit"
+    properties:
+      - page_number
+      - token_count
+      - hash
+
+entity_types:
+  Concept:
+    description: "A fundamental theoretical idea, mathematical formulation, or paradigm (e.g. Graph Convolution, Self-Attention, Homophily)"
+    properties:
+      - aliases
+      - definition
+  Method:
+    description: "An algorithm, mathematical technique, or operational procedure (e.g. Node2Vec, Backpropagation, Negative Sampling)"
+    properties:
+      - aliases
+      - complexity
+  Model:
+    description: "A specific machine learning or deep learning architecture/model (e.g. GCN, GraphSAGE, GAT, Transformer)"
+    properties:
+      - aliases
+      - year_proposed
+  Dataset:
+    description: "A benchmark dataset, graph corpus, or collection used in evaluation (e.g. Cora, Citeseer, PubMed, OGB)"
+    properties:
+      - domain
+      - size
+  Metric:
+    description: "A quantitative evaluation metric or loss function (e.g. Micro-F1, ROC-AUC, MRR, Cross-Entropy Loss)"
     properties: []
-  VoiceActor:
-    description: "The voice actress of the character (e.g. Honoka Kuroki)"
+  Task:
+    description: "A machine learning or graph problem formulation (e.g. Node Classification, Link Prediction, Community Detection)"
     properties: []
-  Hobby:
-    description: "Hobbies and activities the idol likes (e.g. Shopping)"
-    properties: []
-  Hometown:
-    description: "The place where the idol was born/raised (e.g. Aichi)"
+  Tool:
+    description: "A software library, framework, or platform (e.g. PyG, DGL, NetworkX, Neo4j, PyTorch)"
     properties: []
 
 relationship_types:
-  MEMBER_OF_UNIT:
-    description: "Connects an Idol to a Unit (e.g., Idol MEMBER_OF_UNIT Unit)"
-    source_type: "Idol"
-    target_type: "Unit"
-  VOICED_BY:
-    description: "Connects an Idol to their VoiceActor (e.g., Idol VOICED_BY VoiceActor)"
-    source_type: "Idol"
-    target_type: "VoiceActor"
-  TWIN_SISTER_OF:
-    description: "Connects twin sisters (e.g., Idol TWIN_SISTER_OF Idol)"
-    source_type: "Idol"
-    target_type: "Idol"
-  HAS_HOBBY:
-    description: "Connects an Idol to their Hobby (e.g., Idol HAS_HOBBY Hobby)"
-    source_type: "Idol"
-    target_type: "Hobby"
-  BORN_IN:
-    description: "Connects an Idol to their Hometown (e.g., Idol BORN_IN Hometown)"
-    source_type: "Idol"
-    target_type: "Hometown"
+  # Structural Relationships (DoCo)
+  HAS_CHAPTER:
+    description: "Connects a Document to its Chapters"
+    source_type: "Document"
+    target_type: "Chapter"
+  HAS_SECTION:
+    description: "Connects a Chapter to its Sections, or Section to Subsections"
+    source_type: ["Chapter", "Section"]
+    target_type: "Section"
+  CONTAINS_CHUNK:
+    description: "Connects a Section to its contained Chunks"
+    source_type: "Section"
+    target_type: "Chunk"
+  NEXT_CHUNK:
+    description: "Connects a Chunk sequentially to the subsequent Chunk"
+    source_type: "Chunk"
+    target_type: "Chunk"
+
+  # Grounding Relationships (Chunk to Domain Entities)
+  MENTIONS:
+    description: "Indicates that a Chunk discusses or introduces an Entity"
+    source_type: "Chunk"
+    target_type: ["Concept", "Method", "Model", "Dataset", "Metric", "Task", "Tool"]
+
+  # Domain Relationships
+  USES:
+    description: "A Method or Model utilizes a Concept, Method, or Tool"
+    source_type: ["Method", "Model"]
+    target_type: ["Concept", "Method", "Tool"]
+  EVALUATED_ON:
+    description: "A Model or Method is evaluated using a Dataset or Metric"
+    source_type: ["Model", "Method"]
+    target_type: ["Dataset", "Metric"]
+  ADDRESSES:
+    description: "A Model or Method tackles a specific Task"
+    source_type: ["Model", "Method"]
+    target_type: "Task"
+  PART_OF:
+    description: "An entity is a sub-component of a larger Model, Concept, or System"
+    source_type: ["Concept", "Method", "Model"]
+    target_type: ["Concept", "Model"]
+  EXTENDS:
+    description: "A Model or Method builds upon or improves an existing baseline"
+    source_type: ["Model", "Method"]
+    target_type: ["Model", "Method"]
+  COMPARES_WITH:
+    description: "A Model or Method is compared against another baseline"
+    source_type: ["Model", "Method"]
+    target_type: ["Model", "Method"]

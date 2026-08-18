@@ -1,10 +1,24 @@
 [project]
 name = "knowledge-graph-rag-for-enterprise-data"
 version = "0.1.0"
-description = "Add your description here"
+description = "Hybrid Knowledge Graph RAG for Enterprise Data & Technical Textbooks"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.2.0",
+    "neo4j>=5.20.0",
+    "asyncpg>=0.29.0",
+    "pgvector>=0.2.5",
+    "ollama>=0.2.0",
+    "pyyaml>=6.0.1",
+    "pypdf>=4.2.0",
+    "pymupdf>=1.24.0",
+    "llama-parse>=0.4.0",
+    "json-repair>=0.25.0",
+    "python-dotenv>=1.0.1",
+    "rich>=13.7.0",
+]
 
 [tool.uv.workspace]
 members = [
