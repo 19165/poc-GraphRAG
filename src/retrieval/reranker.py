@@ -53,6 +53,10 @@ class CrossEncoderReranker:
             logger.info(f"✅ Loaded Cross-Encoder [bold green]{self.model_name}[/bold green] successfully!")
         return self._model
 
+    def preload(self):
+        """Pre-warms and loads the cross-encoder model into memory at startup."""
+        self._get_model()
+
     async def rerank(
         self,
         query: str,

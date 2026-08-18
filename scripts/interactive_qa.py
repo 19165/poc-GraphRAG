@@ -2,6 +2,10 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import os
+# Silence Hugging Face symlink warnings on Windows
+os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+
 import asyncio
 from rich.console import Console
 from rich.panel import Panel
@@ -97,66 +101,90 @@ def display_synthesized_answer(resp: SynthesizedAnswer):
 async def main():
     print_banner()
 
-    console.print("⏳ [cyan]Initializing Knowledge Graph, Vector Store, and Synthesizer Chain...[/cyan]")
+    console.print("[bold cyan]⏳ Pre-initializing Knowledge Graph, Vector Store, & AI Models...[/bold cyan]\n")
 
-    # Initialize Managers
-    neo4j = Neo4jManager(
-        uri=settings.NEO4J_URI,
-        user=settings.NEO4J_USER,
-        password=settings.NEO4J_PASSWORD,
-    )
-    pgvector = PgVectorManager(
-        host=settings.POSTGRES_HOST,
-        port=settings.POSTGRES_PORT,
-        database=settings.POSTGRES_DB,
-        user=settings.POSTGRES_USER,
-        password=settings.POSTGRES_PASSWORD,
-    )
-    embedder = EmbeddingGenerator(model_name=settings.EMBEDDING_MODEL)
-    reranker = CrossEncoderReranker(model_name="BAAI/bge-reranker-large")
-    router = IntentRouter(model_name=settings.OLLAMA_MODEL, ollama_host=settings.OLLAMA_HOST)
-    graph_retriever = GraphRetriever(neo4j)
-    vec_retriever = VectorRetriever(pgvector, embedder)
+    # Step 1: Neo4j Database Connection
+    with console.status("🌐 Connecting to Neo4j Knowledge Graph..."):
+        neo4j = Neo4jManager(
+            uri=settings.NEO4J_URI,
+            user=settings.NEO4J_USER,
+            password=settings.NEO4J_PASSWORD,
+        )
+        await neo4j.connect()
+    console.print(" [bold green]✓[/bold green] [white]Neo4j Graph Database Connected (bolt://localhost:7687)[/white]")
 
-    # Hybrid Retriever with winning optimized parameters (Exp-5: ef=150, Reranker, Conf=0.85)
-    params = RetrievalHyperparameters(
-        ef_search=150,
-        cosine_threshold=0.40,
-        min_graph_confidence=0.85,
-        expand_next_chunk=True,
-        enable_reranker=True,
-        top_k_candidates=15,
-        final_top_k=5,
-    )
-    hybrid_retriever = HybridRetriever(
-        router=router,
-        graph_retriever=graph_retriever,
-        vector_retriever=vec_retriever,
-        pgvector_manager=pgvector,
-        reranker=reranker,
-        default_params=params,
-    )
+    # Step 2: PostgreSQL pgvector Connection
+    with console.status("📐 Connecting to PostgreSQL pgvector Store..."):
+        pgvector = PgVectorManager(
+            host=settings.POSTGRES_HOST,
+            port=settings.POSTGRES_PORT,
+            database=settings.POSTGRES_DB,
+            user=settings.POSTGRES_USER,
+            password=settings.POSTGRES_PASSWORD,
+        )
+        await pgvector.connect()
+    console.print(" [bold green]✓[/bold green] [white]PostgreSQL pgvector Connected (localhost:5432 / graphrag_db)[/white]")
 
-    verifier = CitationVerifier(fuzzy_match_threshold=0.70)
-    synthesizer = AnswerSynthesizer(
-        retriever=hybrid_retriever,
-        model_name=settings.OLLAMA_MODEL,
-        ollama_host=settings.OLLAMA_HOST,
-        verifier=verifier,
-    )
+    # Step 3: Preload BAAI/bge-m3 Embedding Model
+    with console.status("🧠 Preloading Hugging Face Embedding Model (BAAI/bge-m3 1024-dim)..."):
+        embedder = EmbeddingGenerator(model_name=settings.EMBEDDING_MODEL)
+        await asyncio.to_thread(embedder.preload)
+    console.print(" [bold green]✓[/bold green] [white]Hugging Face BGE-M3 Embedding Model Loaded into RAM[/white]")
 
-    console.print("✅ [bold green]System Ready! Ask any technical question from the textbook.[/bold green]\n")
+    # Step 4: Preload BAAI/bge-reranker-large Cross-Encoder
+    with console.status("🎯 Preloading Cross-Encoder Re-ranker (BAAI/bge-reranker-large)..."):
+        reranker = CrossEncoderReranker(model_name="BAAI/bge-reranker-large")
+        await asyncio.to_thread(reranker.preload)
+    console.print(" [bold green]✓[/bold green] [white]Cross-Encoder Re-ranker Model Loaded into RAM[/white]")
 
-    # Sample demo question if user wants quick test
+    # Step 5: Router & Synthesizer Assembly
+    with console.status("🤖 Initializing LangChain LCEL Intent Router & Synthesizer..."):
+        router = IntentRouter(model_name=settings.OLLAMA_MODEL, ollama_host=settings.OLLAMA_HOST)
+        graph_retriever = GraphRetriever(neo4j)
+        vec_retriever = VectorRetriever(pgvector, embedder)
+
+        params = RetrievalHyperparameters(
+            ef_search=150,
+            cosine_threshold=0.40,
+            min_graph_confidence=0.85,
+            expand_next_chunk=True,
+            enable_reranker=True,
+            top_k_candidates=15,
+            final_top_k=5,
+        )
+        hybrid_retriever = HybridRetriever(
+            router=router,
+            graph_retriever=graph_retriever,
+            vector_retriever=vec_retriever,
+            pgvector_manager=pgvector,
+            reranker=reranker,
+            default_params=params,
+        )
+
+        verifier = CitationVerifier(fuzzy_match_threshold=0.70)
+        synthesizer = AnswerSynthesizer(
+            retriever=hybrid_retriever,
+            model_name=settings.OLLAMA_MODEL,
+            ollama_host=settings.OLLAMA_HOST,
+            verifier=verifier,
+        )
+    console.print(" [bold green]✓[/bold green] [white]LangChain LCEL Chains & Two-Stage Verifier Initialized[/white]\n")
+
+    console.print(Panel(
+        "[bold green]✨ All AI Models & Knowledge Stores are 100% Warmed-up and Ready![/bold green]",
+        border_style="green",
+    ))
+
+    # Suggested demo questions
     demo_questions = [
         "What models and prompt-based methods does Retrieval-Augmented Generation use?",
         "How is Retrieval-Augmented Generation connected to Intelligent Agents?",
         "What is the definition of a dense vector and dense retriever?",
     ]
 
-    console.print("[dim]Suggested demo questions:[/dim]")
+    console.print("\n[dim]Suggested demo questions (type 1, 2, or 3 for quick test):[/dim]")
     for idx, dq in enumerate(demo_questions, start=1):
-        console.print(f" [dim]{idx}. {dq}[/dim]")
+        console.print(f" [cyan]{idx}.[/cyan] [dim]{dq}[/dim]")
     console.print()
 
     while True:

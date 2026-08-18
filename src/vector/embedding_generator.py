@@ -29,6 +29,10 @@ class EmbeddingGenerator:
             logger.info(f"✅ Loaded [bold green]{self.model_name}[/bold green] successfully!")
         return self._model
 
+    def preload(self):
+        """Pre-warms and loads the embedding model into memory at startup."""
+        self._get_model()
+
     async def generate_embedding(self, text: str) -> List[float]:
         """Generates a single dense embedding vector for a given text."""
         model = self._get_model()
