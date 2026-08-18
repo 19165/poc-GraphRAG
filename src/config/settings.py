@@ -18,7 +18,8 @@ class AppSettings(BaseSettings):
     # LLM & Extraction Settings
     OLLAMA_HOST: str = Field(default="http://localhost:11434", description="Ollama API server URL")
     OLLAMA_MODEL: str = Field(default="gemma4:cloud", description="Ollama model for triple extraction")
-    EMBEDDING_MODEL: str = Field(default="BAAI/bge-m3", description="Embedding model for vector representation")
+    EMBEDDING_MODEL: str = Field(default="BAAI/bge-m3", description="Hugging Face embedding model for vector representation")
+    EMBEDDING_DIM: int = Field(default=1024, description="Vector dimensions for BGE-M3 in pgvector")
     RATE_LIMIT_CONCURRENCY: int = Field(default=5, ge=1, description="Max concurrent async batch requests (default: 5)")
     BATCH_DELAY_SECONDS: float = Field(default=0.5, ge=0.0, description="Delay latency between batch requests in seconds")
 

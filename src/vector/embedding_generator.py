@@ -1,66 +1,67 @@
 import asyncio
 from typing import List, Optional
-import ollama
+from sentence_transformers import SentenceTransformer
+from src.config.logger import logger
 
 
 class EmbeddingGenerator:
     """
-    Generates dense vector embeddings using local BAAI/bge-m3 (via Ollama or Sentence-Transformers).
-    Supports concurrent async batch generation with rate limiting and delay latency.
+    Generates dense vector embeddings using local Hugging Face SentenceTransformers (BAAI/bge-m3).
+    Runs purely locally on PyTorch without relying on Ollama.
     """
 
     def __init__(
         self,
         model_name: str = "BAAI/bge-m3",
-        ollama_host: str = "http://localhost:11434",
-        rate_limit_concurrency: int = 5,
-        batch_delay_seconds: float = 0.1,
+        device: Optional[str] = None,
+        batch_size: int = 32,
     ):
         self.model_name = model_name
-        self.ollama_host = ollama_host
-        self.client = ollama.AsyncClient(host=self.ollama_host)
-        self.rate_limit_concurrency = rate_limit_concurrency
-        self.batch_delay_seconds = batch_delay_seconds
+        self.batch_size = batch_size
+        self.device = device
+        self._model: Optional[SentenceTransformer] = None
+
+    def _get_model(self) -> SentenceTransformer:
+        """Lazy load the Hugging Face SentenceTransformer model."""
+        if self._model is None:
+            logger.info(f"⏳ Loading Hugging Face Embedding Model: [bold cyan]{self.model_name}[/bold cyan]...")
+            self._model = SentenceTransformer(self.model_name, device=self.device)
+            logger.info(f"✅ Loaded [bold green]{self.model_name}[/bold green] successfully!")
+        return self._model
 
     async def generate_embedding(self, text: str) -> List[float]:
         """Generates a single dense embedding vector for a given text."""
-        try:
-            response = await self.client.embeddings(
-                model=self.model_name,
-                prompt=text,
-            )
-            return response.get("embedding", [])
-        except Exception as e:
-            # Fallback model attempt if primary name fails in Ollama
-            try:
-                response = await self.client.embeddings(
-                    model="bge-m3",
-                    prompt=text,
-                )
-                return response.get("embedding", [])
-            except Exception:
-                # Return zero vector fallback (1024-dim) if connection fails
-                return [0.0] * 1024
+        model = self._get_model()
+        # Run blocking model inference in async thread pool
+        embedding = await asyncio.to_thread(
+            model.encode,
+            text,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return embedding.tolist()
 
     async def generate_embeddings_batch(
         self,
         texts: List[str],
-        rate_limit_concurrency: Optional[int] = None,
+        batch_size: Optional[int] = None,
         delay_seconds: Optional[float] = None,
+        rate_limit_concurrency: Optional[int] = None,
     ) -> List[List[float]]:
         """
-        Generates embeddings for a batch of text chunks concurrently with rate limiting and delay latency.
+        Generates dense embeddings for a batch of text chunks using local SentenceTransformers.
         """
-        concurrency = rate_limit_concurrency or self.rate_limit_concurrency
-        delay = delay_seconds if delay_seconds is not None else self.batch_delay_seconds
-        semaphore = asyncio.Semaphore(concurrency)
+        if not texts:
+            return []
 
-        async def _embed_worker(text: str, idx: int):
-            async with semaphore:
-                if delay > 0 and idx > 0:
-                    await asyncio.sleep(delay)
-                return await self.generate_embedding(text)
+        model = self._get_model()
+        b_size = batch_size or self.batch_size
 
-        tasks = [_embed_worker(text, idx) for idx, text in enumerate(texts)]
-        embeddings = await asyncio.gather(*tasks)
-        return list(embeddings)
+        embeddings = await asyncio.to_thread(
+            model.encode,
+            texts,
+            batch_size=b_size,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return embeddings.tolist()

@@ -3,6 +3,7 @@ from typing import List, Dict, Any, Optional
 import asyncpg
 
 from src.extraction.schema import DoCoChunk
+from src.config.logger import logger
 
 
 class PgVectorManager:
@@ -28,7 +29,7 @@ class PgVectorManager:
 
     async def connect(self):
         """Initializes connection pool."""
-        if not self.pool:
+        if self.pool is None or self.pool._closed:
             self.pool = await asyncpg.create_pool(
                 host=self.host,
                 port=self.port,
@@ -37,11 +38,12 @@ class PgVectorManager:
                 password=self.password,
                 min_size=1,
                 max_size=10,
+                command_timeout=60,
             )
 
     async def close(self):
         """Closes connection pool."""
-        if self.pool:
+        if self.pool and not self.pool._closed:
             await self.pool.close()
             self.pool = None
 
@@ -53,6 +55,19 @@ class PgVectorManager:
         async with self.pool.acquire() as conn:
             # Enable vector extension
             await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+
+            # Check if existing table matches vector_dim
+            table_exists = await conn.fetchval("SELECT to_regclass('doco_chunks') IS NOT NULL;")
+            if table_exists:
+                table_info = await conn.fetchrow(
+                    """
+                    SELECT atttypmod FROM pg_attribute 
+                    WHERE attrelid = 'doco_chunks'::regclass AND attname = 'embedding';
+                    """
+                )
+                if table_info and table_info["atttypmod"] != vector_dim:
+                    logger.info(f"🔄 Migrating doco_chunks table to vector_dim={vector_dim}...")
+                    await conn.execute("DROP TABLE IF EXISTS doco_chunks CASCADE;")
 
             # Create doco_chunks table
             await conn.execute(
@@ -158,7 +173,7 @@ class PgVectorManager:
                 1 - (embedding <=> $1::vector) AS cosine_similarity
             FROM doco_chunks
         """
-        params = [emb_str]
+        params: List[Any] = [emb_str]
 
         if filter_document_id:
             query += " WHERE document_id = $2"
@@ -166,6 +181,14 @@ class PgVectorManager:
 
         query += f" ORDER BY embedding <=> $1::vector LIMIT {top_k};"
 
-        async with self.pool.acquire() as conn:
-            rows = await conn.fetch(query, *params)
-            return [dict(row) for row in rows]
+        try:
+            async with self.pool.acquire() as conn:
+                rows = await conn.fetch(query, *params)
+                return [dict(row) for row in rows]
+        except (asyncpg.InterfaceError, asyncpg.PostgresConnectionError):
+            # Reconnect once on stale connection
+            self.pool = None
+            await self.connect()
+            async with self.pool.acquire() as conn:
+                rows = await conn.fetch(query, *params)
+                return [dict(row) for row in rows]

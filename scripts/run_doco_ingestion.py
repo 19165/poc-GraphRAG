@@ -218,37 +218,24 @@ async def run_pipeline(
     )
     embedder = EmbeddingGenerator(
         model_name=settings.EMBEDDING_MODEL,
-        ollama_host=settings.OLLAMA_HOST,
-        rate_limit_concurrency=settings.RATE_LIMIT_CONCURRENCY,
-        batch_delay_seconds=0.1,
+        batch_size=32,
     )
 
     try:
-        await pgvector.init_db(vector_dim=1024)
-
         embeddings_cache = {} if clear_cache else cache.load_embeddings_cache(doc_id)
         missing_chunks = [c for c in all_chunks if c.id not in embeddings_cache]
 
         if missing_chunks:
-            logger.info(f"🚀 [cyan]Generating embeddings for {len(missing_chunks)} chunks...[/cyan]")
-            with Progress(
-                SpinnerColumn(),
-                TextColumn("[progress.description]{task.description}"),
-                BarColumn(complete_style="cyan", finished_style="green"),
-                TaskProgressColumn(),
-                TimeElapsedColumn(),
-                console=console,
-            ) as progress:
-                emb_task = progress.add_task("📐 Embedding Vectors...", total=len(missing_chunks))
-                texts = [c.content for c in missing_chunks]
-                new_embeddings = await embedder.generate_embeddings_batch(texts)
-                for c, emb in zip(missing_chunks, new_embeddings):
-                    embeddings_cache[c.id] = emb
-                    progress.advance(emb_task, 1)
+            logger.info(f"🚀 [cyan]Generating BGE-M3 embeddings for {len(missing_chunks)} chunks...[/cyan]")
+            texts = [c.content for c in missing_chunks]
+            new_embeddings = await embedder.generate_embeddings_batch(texts)
+            for c, emb in zip(missing_chunks, new_embeddings):
+                embeddings_cache[c.id] = emb
 
             cache.save_embeddings_cache(doc_id, embeddings_cache)
 
-        # Assemble full list of embeddings aligned with all_chunks
+        # Connect and insert into pgvector
+        await pgvector.init_db(vector_dim=settings.EMBEDDING_DIM)
         full_embeddings = [embeddings_cache[c.id] for c in all_chunks]
         await pgvector.insert_chunks(all_chunks, full_embeddings)
         logger.info(f"✅ [bold green]Ingested {len(all_chunks)} vector embeddings into pgvector![/bold green]")
